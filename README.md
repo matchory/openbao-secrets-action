@@ -33,6 +33,20 @@ Every value is masked in the job's log before it's written anywhere. The step
 summary lists each variable with the entry, field and KV version it came
 from, so a run shows which version it got, but never a value.
 
+## Compared to hashicorp/vault-action
+
+[`hashicorp/vault-action`](https://github.com/hashicorp/vault-action) also
+works with OpenBao, and does more: other auth methods, other secrets
+engines, Windows runners. This action does less, more safely by default:
+
+- Values never go into `$GITHUB_ENV`, where every later step would get them;
+  `vault-action` puts them there unless you set `exportEnv: false`.
+- Its OpenBao token is revoked when the step ends, not left until its TTL.
+- It is one short shell script that calls no other actions, not a bundled
+  Node application.
+- The path can come from the login (`apps/{repository_id}/{environment}`),
+  and it can read every entry under it without naming each one.
+
 ## Usage
 
 The job needs `id-token: write` to get an OIDC token, and network access to
