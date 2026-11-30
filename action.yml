@@ -21,6 +21,12 @@ inputs:
   address:
     description: OpenBao's address.
     default: https://openbao.skate-forel.ts.net
+  env-file:
+    description: >-
+      `true`: also write the values to a file only the job's user can read, as
+      `export NAME=…` lines a script step sources (`. "$file"`), and return its
+      path as `env-file`. For script steps; an action input takes `variables`.
+    default: 'false'
 
 outputs:
   variables:
@@ -28,6 +34,9 @@ outputs:
       The values as NAME=value lines, or NAME<<EOF_… heredocs for multi-line
       values, each value masked.
     value: ${{ steps.secrets.outputs.variables }}
+  env-file:
+    description: With `env-file` true, the path of the file of `export NAME=…` lines.
+    value: ${{ steps.secrets.outputs.env-file }}
 
 runs:
   using: composite
@@ -38,5 +47,6 @@ runs:
       env:
         INPUT_ROLE: ${{ inputs.role }}
         INPUT_MOUNT: ${{ inputs.mount }}
+        INPUT_ENV_FILE: ${{ inputs.env-file }}
         INPUT_SECRETS: ${{ inputs.secrets }}
         INPUT_ADDRESS: ${{ inputs.address }}

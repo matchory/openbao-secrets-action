@@ -14,6 +14,7 @@ fail() {
 for name in INPUT_ROLE INPUT_MOUNT INPUT_ADDRESS; do
   [ -n "${!name:-}" ] || fail "${name#INPUT_} is required"
 done
+[[ ${INPUT_ENV_FILE:-false} =~ ^(true|false)$ ]] || fail "env-file is '$INPUT_ENV_FILE', not true or false"
 [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || fail "no GitHub OIDC token: the job needs permissions: id-token: write"
 
 # No segment starts with a dot, so `..` can't step out of the app's path.
@@ -89,6 +90,7 @@ if [ "${#lines[@]}" -eq 0 ]; then
 fi
 
 variables=""
+exports=""
 summary=""
 declare -A names=()
 for line in "${lines[@]}"; do
@@ -121,10 +123,20 @@ for line in "${lines[@]}"; do
       variables+="$name=$value"$'\n'
       ;;
   esac
+  # Single quotes, each ' as '\'': any POSIX shell, sh included, reads the value
+  # back byte for byte; bash's %q writes $'…', which sh takes literally.
+  quoted=${value//\'/\'\\\'\'}
+  exports+="export $name='$quoted'"$'\n'
 done
 
 delimiter="EOF_$(openssl rand -hex 16)"
 printf 'variables<<%s\n%s%s\n' "$delimiter" "$variables" "$delimiter" >>"$GITHUB_OUTPUT"
+if [ "${INPUT_ENV_FILE:-false}" = true ]; then
+  # Created 0600 before anything is written; the runner's temp dir goes with the job.
+  file=$(umask 077 && mktemp "${RUNNER_TEMP:-/tmp}/openbao.XXXXXXXX")
+  printf '%s' "$exports" >"$file"
+  echo "env-file=$file" >>"$GITHUB_OUTPUT"
+fi
 echo "Read ${#lines[@]} value(s) from OpenBao as $INPUT_ROLE: $(printf '%s\n' "${!names[@]}" | LC_ALL=C sort | paste -sd, - | sed 's/,/, /g')."
 # Names, sources and KV versions only: which version a deploy got, no values.
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
