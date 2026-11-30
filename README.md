@@ -47,8 +47,14 @@ reads: `NAME=value`, or a heredoc (`NAME<<EOF_…`) for a multi-line value such
 as a PEM key, which arrives byte for byte, line endings included. Every value
 is masked, a multi-line one line by line.
 
+The step summary lists each variable with the entry, field and KV version it
+came from, so a run shows which version a deploy got; the log names the
+variables. Neither shows a value.
+
 The job's runner needs a tailnet grant to `svc:openbao:443`. A missing entry or
-field stops the step, and so does an empty path. Run the action after the
+field stops the step, and so do an empty path and two values under one name.
+Reading every entry, the action skips one whose current version is deleted,
+with a warning; a listed one stops the step. Run the action after the
 third-party steps that don't need the values, and pass its output only to the
 step that does.
 

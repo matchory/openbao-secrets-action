@@ -24,7 +24,9 @@ inputs:
 
 outputs:
   variables:
-    description: The values as NAME=value lines, each value masked.
+    description: >-
+      The values as NAME=value lines, or NAME<<EOF_… heredocs for multi-line
+      values, each value masked.
     value: ${{ steps.secrets.outputs.variables }}
 
 runs:

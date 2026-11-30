@@ -7,7 +7,9 @@ failures=0
 
 # $1: the secrets input, $2 the login's metadata. KV entries the stub knows,
 # under staging/apps/42/: app-key {value}, key {key, key_id},
-# multi {value: two lines and a trailing newline}, and a folder sub/.
+# multi {value: two lines and a trailing newline}, gone (deleted), and a
+# folder sub/; unlisted: cr {value: two lines split by a lone carriage
+# return} and denied (403). Reads answer with their status, as curl -w does.
 run() {
   local dir metadata=${2:-'{"environment":"staging","repository_id":"42"}'}
   dir=$(mktemp -d)
@@ -20,18 +22,21 @@ echo "\$url" >>"$dir/curl.log"
 case "\$url" in
   *audience=openbao) echo '{"value":"gh-jwt"}' ;;
   */auth/jwt-github-apps/login) cat >/dev/null; echo '{"auth":{"client_token":"bao-token","metadata":$metadata}}' ;;
-  */secret/data/staging/apps/42/key) echo '{"data":{"data":{"key":"a2V5+/a=","key_id":"staging-1"}}}' ;;
-  */secret/data/staging/apps/42/multi) echo '{"data":{"data":{"value":"one\ntwo\n"}}}' ;;
-  */secret/data/staging/apps/42/app-key) echo '{"data":{"data":{"value":"k=1"}}}' ;;
-  */secret/metadata/staging/apps/42/) echo '{"data":{"keys":["app-key","key","multi","sub/"]}}' ;;
-  */secret/data/*) exit 22 ;;
+  */secret/data/staging/apps/42/key) printf '%s\n200' '{"data":{"data":{"key":"a2V5+/a=","key_id":"staging-1"},"metadata":{"version":3}}}' ;;
+  */secret/data/staging/apps/42/multi) printf '%s\n200' '{"data":{"data":{"value":"one\ntwo\n"},"metadata":{"version":1}}}' ;;
+  */secret/data/staging/apps/42/app-key) printf '%s\n200' '{"data":{"data":{"value":"k=1"},"metadata":{"version":2}}}' ;;
+  */secret/data/staging/apps/42/cr) printf '%s\n200' '{"data":{"data":{"value":"one\rtwo"},"metadata":{"version":1}}}' ;;
+  */secret/data/staging/apps/42/denied) printf '%s\n403' '{"errors":["permission denied"]}' ;;
+  */secret/metadata/staging/apps/42/) echo '{"data":{"keys":["app-key","gone","key","multi","sub/"]}}' ;;
+  */secret/data/*) printf '%s\n404' '{"errors":[]}' ;;
   *) echo '{}' ;;
 esac
 EOF
   chmod +x "$dir/bin/curl"
   : >"$dir/output"
   set +e
-  PATH="$dir/bin:$PATH" GITHUB_OUTPUT="$dir/output" \
+  : >"$dir/summary"
+  PATH="$dir/bin:$PATH" GITHUB_OUTPUT="$dir/output" GITHUB_STEP_SUMMARY="$dir/summary" \
     ACTIONS_ID_TOKEN_REQUEST_URL='https://token.example/?x=1' ACTIONS_ID_TOKEN_REQUEST_TOKEN=req \
     INPUT_ROLE=app-secrets INPUT_MOUNT=jwt-github-apps INPUT_SECRETS="$1" INPUT_ADDRESS=https://openbao.test \
     "$root/secrets.sh" >"$dir/stdout" 2>&1
@@ -41,6 +46,7 @@ EOF
   # read as EOF.
   output=$(sed '1d;$d' "$dir/output" | sed -E 's/EOF_[0-9a-f]{32}/EOF/g')
   stdout=$(cat "$dir/stdout")
+  summary=$(cat "$dir/summary")
   calls=$(cat "$dir/curl.log")
   rm -rf "$dir"
 }
@@ -58,7 +64,7 @@ run $'key key HASH_KEY\n# a comment\n\nkey key_id HASH_KEY_ID'
 check "it returns each field under its name, = and all" "$output" $'HASH_KEY=a2V5+/a=\nHASH_KEY_ID=staging-1'
 check "it masks every value" "$(grep -cxF -e '::add-mask::a2V5+/a=' -e '::add-mask::staging-1' <<<"$stdout")" 2
 check "it logs in on the mount" "$(grep -c 'auth/jwt-github-apps/login$' <<<"$calls")" 1
-check "it reads under the login's environment and repository" "$(grep -c 'secret/data/staging/apps/42/key$' <<<"$calls")" 2
+check "it reads under the login's environment and repository" "$(grep -c 'secret/data/staging/apps/42/key$' <<<"$calls")" 1
 check "it revokes its token" "$(grep -c 'revoke-self$' <<<"$calls")" 1
 
 run 'key missing NAME'
@@ -72,9 +78,25 @@ run 'multi value NAME'
 check "a multi-line value goes out as a heredoc, trailing newline and all" "$output" $'NAME<<EOF\none\ntwo\n\nEOF'
 check "each of its lines is masked" "$(grep -cxF -e '::add-mask::one' -e '::add-mask::two' <<<"$stdout")" 2
 
+run 'cr value NAME'
+check "a lone carriage return splits a line for masking" "$(grep -cxF -e '::add-mask::one' -e '::add-mask::two' <<<"$stdout")" 2
+
+run $'key key NAME\nkey key_id NAME'
+check "two values under one name stop the step" "$status" 1
+
 run ''
 check "no list returns every entry: value as the name, other fields suffixed" "$output" $'APP_KEY=k=1\nKEY_KEY=a2V5+/a=\nKEY_KEY_ID=staging-1\nMULTI<<EOF\none\ntwo\n\nEOF'
 check "it lists only its own prefix" "$(grep -c 'secret/metadata/staging/apps/42/$' <<<"$calls")" 1
+check "a deleted entry is skipped with a warning" "$(grep -c '::warning::secret/staging/apps/42/gone is deleted' <<<"$stdout")" 1
+check "the summary names each variable, its source and version, never a value" "$summary" $'### OpenBao: 4 value(s) from `secret/staging/apps/42/`\n\n| Variable | Entry | Field | Version |\n|---|---|---|---|\n| `APP_KEY` | `app-key` | `value` | 2 |\n| `KEY_KEY_ID` | `key` | `key_id` | 3 |\n| `KEY_KEY` | `key` | `key` | 3 |\n| `MULTI` | `multi` | `value` | 1 |'
+check "the log names the variables" "$(grep -c '^Read 4 value(s) from OpenBao as app-secrets: APP_KEY, KEY_KEY, KEY_KEY_ID, MULTI.$' <<<"$stdout")" 1
+
+run 'gone value NAME'
+check "a listed entry that is deleted stops the step" "$status" 1
+
+run 'denied value NAME'
+check "an entry it may not read stops the step" "$status" 1
+check "with the HTTP status" "$(grep -c 'HTTP 403' <<<"$stdout")" 1
 
 run '../sys key NAME'
 check "a path stepping out of the mount stops the step" "$status" 1
