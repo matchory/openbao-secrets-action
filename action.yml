@@ -4,21 +4,29 @@ description: >-
   in with the job's GitHub OIDC token, and returns them as KEY=value lines.
 
 inputs:
-  role:
-    description: The jwt-github role in OpenBao (tofu/openbao app_secrets.tf), e.g. data-gateway-staging.
-    required: true
   secrets:
     description: >-
-      One value per line, `<path> <field> <NAME>`: the KV v2 path under the
-      `secret/` mount, the field, and the variable name it is returned under.
-    required: true
+      One value per line, `<entry> <field> <NAME>`: the KV v2 entry under the
+      job's own `secret/<environment>/apps/<repository_id>/`, the field, and
+      the variable name it is returned under. Empty: every entry there, a
+      field `value` as the entry's name (app-key -> APP_KEY), any other field
+      as <ENTRY>_<FIELD>.
+    default: ''
+  role:
+    description: The role in OpenBao (tofu/openbao app_secrets.tf in matchory/platform).
+    default: app-secrets
+  mount:
+    description: The JWT auth mount the role is on.
+    default: jwt-github-apps
   address:
     description: OpenBao's address.
     default: https://openbao.skate-forel.ts.net
 
 outputs:
   variables:
-    description: The values as NAME=value lines, each value masked.
+    description: >-
+      The values as NAME=value lines, or NAME<<EOF_… heredocs for multi-line
+      values, each value masked.
     value: ${{ steps.secrets.outputs.variables }}
 
 runs:
@@ -29,5 +37,6 @@ runs:
       run: '"$GITHUB_ACTION_PATH/secrets.sh"'
       env:
         INPUT_ROLE: ${{ inputs.role }}
+        INPUT_MOUNT: ${{ inputs.mount }}
         INPUT_SECRETS: ${{ inputs.secrets }}
         INPUT_ADDRESS: ${{ inputs.address }}
