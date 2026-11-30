@@ -68,9 +68,10 @@ following a path only known at run time):
       ENV_FILE: ${{ steps.openbao.outputs.env-file }}
 ```
 
-Only the steps that source it see the values: unlike `$GITHUB_ENV`, nothing
-hands them to every later step, third-party actions included. The file lives
-in the runner's temp directory and goes with the job.
+Unlike `$GITHUB_ENV`, nothing puts the values in every later step's
+environment. The file itself stays in the runner's temp directory until the
+job ends, and every later step runs as the same user, third-party actions
+included, so the last step that needs it can remove it (`rm "$ENV_FILE"`).
 
 The step summary lists each variable with the entry, field and KV version it
 came from, so a run shows which version a deploy got; the log names the

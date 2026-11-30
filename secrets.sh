@@ -14,6 +14,7 @@ fail() {
 for name in INPUT_ROLE INPUT_MOUNT INPUT_ADDRESS; do
   [ -n "${!name:-}" ] || fail "${name#INPUT_} is required"
 done
+[[ ${INPUT_ENV_FILE:-false} =~ ^(true|false)$ ]] || fail "env-file is '$INPUT_ENV_FILE', not true or false"
 [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || fail "no GitHub OIDC token: the job needs permissions: id-token: write"
 
 # No segment starts with a dot, so `..` can't step out of the app's path.
@@ -122,8 +123,10 @@ for line in "${lines[@]}"; do
       variables+="$name=$value"$'\n'
       ;;
   esac
-  # %q quotes any value, newlines included, for a shell to read back.
-  exports+="export $(printf '%s=%q' "$name" "$value")"$'\n'
+  # Single quotes, each ' as '\'': any POSIX shell, sh included, reads the value
+  # back byte for byte; bash's %q writes $'…', which sh takes literally.
+  quoted=${value//\'/\'\\\'\'}
+  exports+="export $name='$quoted'"$'\n'
 done
 
 delimiter="EOF_$(openssl rand -hex 16)"

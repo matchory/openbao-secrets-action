@@ -38,7 +38,7 @@ EOF
   : >"$dir/summary"
   PATH="$dir/bin:$PATH" GITHUB_OUTPUT="$dir/output" GITHUB_STEP_SUMMARY="$dir/summary" \
     ACTIONS_ID_TOKEN_REQUEST_URL='https://token.example/?x=1' ACTIONS_ID_TOKEN_REQUEST_TOKEN=req \
-    INPUT_ROLE=app-secrets INPUT_MOUNT=jwt-github-apps INPUT_SECRETS="$1" INPUT_ENV_FILE="${ENV_FILE:-false}" RUNNER_TEMP="$dir" INPUT_ADDRESS=https://openbao.test \
+    INPUT_ROLE=app-secrets INPUT_MOUNT=jwt-github-apps INPUT_SECRETS="$1" INPUT_ENV_FILE="${with_env_file:-false}" RUNNER_TEMP="$dir" INPUT_ADDRESS=https://openbao.test \
     "$root/secrets.sh" >"$dir/stdout" 2>&1
   status=$?
   set -e
@@ -47,13 +47,13 @@ EOF
   output=$(sed '1d;$d' "$dir/output" | sed -E 's/EOF_[0-9a-f]{32}/EOF/g')
   stdout=$(cat "$dir/stdout")
   summary=$(cat "$dir/summary")
-  # The env file, sourced in a clean shell: each variable as `NAME=<value as JSON>`.
+  # The env file, sourced in a clean sh: each variable as `NAME=<value as JSON>`.
   env_file=$(sed -n 's/^env-file=//p' "$dir/output")
   env_mode="" sourced=""
   if [ -n "$env_file" ]; then
     env_mode=$(stat -c %a "$env_file" 2>/dev/null || stat -f %Lp "$env_file")
     # shellcheck disable=SC2016 # expanded by the clean shell, not here
-    sourced=$(env -i PATH="$PATH" bash -c '. "$1"; for n in APP_KEY KEY_KEY KEY_KEY_ID MULTI; do printf "%s=%s\n" "$n" "$(jq -Rs . <<<"${!n}")"; done' _ "$env_file")
+    sourced=$(env -i PATH="$PATH" sh -c '. "$1"; for n in APP_KEY KEY_KEY KEY_KEY_ID MULTI; do eval "v=\${$n}"; printf "%s=%s\n" "$n" "$(printf %s "$v" | jq -Rs .)"; done' _ "$env_file")
   fi
   calls=$(cat "$dir/curl.log")
   rm -rf "$dir"
@@ -120,13 +120,17 @@ run 'key key NAME' '{"role":"app-secrets"}'
 check "a login without the mapped claims stops the step" "$status" 1
 check "before reading anything" "$(grep -c 'secret/data' <<<"$calls")" 0
 
-ENV_FILE=true run ''
+with_env_file=true run ''
 check "the env file is readable by its owner only" "$env_mode" 600
-check "sourcing it gives each value back exactly, = and newlines included" "$sourced" $'APP_KEY="k=1\\n"\nKEY_KEY="a2V5+/a=\\n"\nKEY_KEY_ID="staging-1\\n"\nMULTI="one\\ntwo\\n\\n"'
+check "sourcing it gives each value back exactly, = and newlines included" "$sourced" $'APP_KEY="k=1"\nKEY_KEY="a2V5+/a="\nKEY_KEY_ID="staging-1"\nMULTI="one\\ntwo\\n"'
 check "and the output names it" "$([ -n "$env_file" ] && echo yes)" yes
 
 run ''
 check "without env-file there is none" "$env_file" ""
+
+with_env_file=yes run ''
+check "an env-file other than true or false stops the step" "$status" 1
+check "before logging in" "$calls" ""
 
 run '# only a comment' '{"environment":"production","repository_id":"42"}'
 check "nothing under the prefix stops the step" "$status" 1
