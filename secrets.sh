@@ -89,6 +89,7 @@ if [ "${#lines[@]}" -eq 0 ]; then
 fi
 
 variables=""
+exports=""
 summary=""
 declare -A names=()
 for line in "${lines[@]}"; do
@@ -121,10 +122,18 @@ for line in "${lines[@]}"; do
       variables+="$name=$value"$'\n'
       ;;
   esac
+  # %q quotes any value, newlines included, for a shell to read back.
+  exports+="export $(printf '%s=%q' "$name" "$value")"$'\n'
 done
 
 delimiter="EOF_$(openssl rand -hex 16)"
 printf 'variables<<%s\n%s%s\n' "$delimiter" "$variables" "$delimiter" >>"$GITHUB_OUTPUT"
+if [ "${INPUT_ENV_FILE:-false}" = true ]; then
+  # Created 0600 before anything is written; the runner's temp dir goes with the job.
+  file=$(umask 077 && mktemp "${RUNNER_TEMP:-/tmp}/openbao.XXXXXXXX")
+  printf '%s' "$exports" >"$file"
+  echo "env-file=$file" >>"$GITHUB_OUTPUT"
+fi
 echo "Read ${#lines[@]} value(s) from OpenBao as $INPUT_ROLE: $(printf '%s\n' "${!names[@]}" | LC_ALL=C sort | paste -sd, - | sed 's/,/, /g')."
 # Names, sources and KV versions only: which version a deploy got, no values.
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

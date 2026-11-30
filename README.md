@@ -40,12 +40,33 @@ steps:
 | `role` | `app-secrets` by default |
 | `mount` | the JWT auth mount, `jwt-github-apps` by default |
 | `address` | OpenBao, `https://openbao.skate-forel.ts.net` by default |
+| `env-file` | `true`: also write the values as `export NAME=…` lines to a file only the job's user can read, and return its path as the `env-file` output. `false` by default |
 
 Output: `variables`, the values as dotenv lines: `NAME=value`, or a heredoc
 (`NAME<<EOF_…`, the form GitHub's own `$GITHUB_ENV` uses) for a multi-line
 value such as a PEM key, which arrives byte for byte, line endings included,
 where the consumer reads that form. Every value
 is masked, a multi-line one line by line.
+
+A script step that needs the values in its environment, rather than an
+action input, sources the file:
+
+```yaml
+  - id: openbao
+    uses: matchory/openbao-secrets-action@<sha> # v1.1.0
+    with:
+      env-file: true
+
+  - run: |
+      set -a; . "$ENV_FILE"; set +a
+      ./converge
+    env:
+      ENV_FILE: ${{ steps.openbao.outputs.env-file }}
+```
+
+Only the steps that source it see the values: unlike `$GITHUB_ENV`, nothing
+hands them to every later step, third-party actions included. The file lives
+in the runner's temp directory and goes with the job.
 
 The step summary lists each variable with the entry, field and KV version it
 came from, so a run shows which version a deploy got; the log names the
