@@ -1,12 +1,12 @@
 # openbao-secrets-action
 
-Gives a Swarm deploy its application's secrets from OpenBao instead of GitHub
+Gives a deploy job its application's secrets from OpenBao instead of GitHub
 secrets, which nobody can read back.
 
 The action logs the job in to OpenBao with its GitHub OIDC token as the
 shared role `app-secrets`, reads the listed fields from the job's own
-`secret/<environment>/apps/<repository_id>/` and returns them as `NAME=value`
-lines for `docker-swarm-deployment-action`. The prefix comes from the login,
+`secret/<environment>/apps/<repository_id>/` and returns them as dotenv
+lines for the step that deploys. The prefix comes from the login,
 so one list serves every environment and no workflow can name another
 repository's path. Every value is masked, and the token is revoked when the
 step ends. The platform side (the role, onboarding, the tailnet grant) is
@@ -26,11 +26,10 @@ steps:
   - id: openbao
     uses: matchory/openbao-secrets-action@<sha> # v1.0.0
 
-  - uses: matchory/docker-swarm-deployment-action@<sha>
+  # Only the step that needs the values gets them.
+  - uses: <your deploy action>
     with:
-      # extra-variables outranks every other source, including a leftover
-      # GitHub secret of the same name.
-      extra-variables: |-
+      variables: |-
         API_IMAGE=${{ inputs.api-image }}
         ${{ steps.openbao.outputs.variables }}
 ```
@@ -42,9 +41,10 @@ steps:
 | `mount` | the JWT auth mount, `jwt-github-apps` by default |
 | `address` | OpenBao, `https://openbao.skate-forel.ts.net` by default |
 
-Output: `variables`, the values in the dotenv form `docker-swarm-deployment-action`
-reads: `NAME=value`, or a heredoc (`NAME<<EOF_…`) for a multi-line value such
-as a PEM key, which arrives byte for byte, line endings included. Every value
+Output: `variables`, the values as dotenv lines: `NAME=value`, or a heredoc
+(`NAME<<EOF_…`, the form GitHub's own `$GITHUB_ENV` uses) for a multi-line
+value such as a PEM key, which arrives byte for byte, line endings included,
+where the consumer reads that form. Every value
 is masked, a multi-line one line by line.
 
 The step summary lists each variable with the entry, field and KV version it
