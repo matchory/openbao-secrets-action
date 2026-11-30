@@ -1,0 +1,2 @@
+# Every file here decides who can read which secrets.
+* @matchory/infrastructure

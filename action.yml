@@ -1,26 +1,44 @@
 name: OpenBao secrets
 description: >-
-  Reads an application's secrets from OpenBao's KV store for a deploy, logged
-  in with the job's GitHub OIDC token, and returns them as KEY=value lines.
+  Reads secrets from OpenBao's KV v2 store, logged in with the job's GitHub
+  OIDC token, and returns them as KEY=value lines or a file a script sources.
+author: Matchory GmbH
+
+branding:
+  icon: lock
+  color: gray-dark
 
 inputs:
+  role:
+    description: The JWT auth role the job logs in as.
+    required: true
+  path:
+    description: >-
+      The KV v2 path the secrets are under, below `kv-mount`. `{key}` is
+      replaced with that key from the login's metadata (a claim the role maps
+      with claim_mappings), such as `{environment}/apps/{repository_id}`.
+    required: true
   secrets:
     description: >-
-      One value per line, `<entry> <field> <NAME>`: the KV v2 entry under the
-      job's own `secret/<environment>/apps/<repository_id>/`, the field, and
-      the variable name it is returned under. Empty: every entry there, a
-      field `value` as the entry's name (app-key -> APP_KEY), any other field
-      as <ENTRY>_<FIELD>.
+      One value per line, `<entry> <field> <NAME>`: the entry under `path`, the
+      field, and the variable name it is returned under. Empty: every entry
+      directly under `path`, a field `value` as the entry's name
+      (app-key -> APP_KEY), any other field as <ENTRY>_<FIELD>.
     default: ''
-  role:
-    description: The role in OpenBao (tofu/openbao app_secrets.tf in matchory/platform).
-    default: app-secrets
-  mount:
-    description: The JWT auth mount the role is on.
-    default: jwt-github-apps
   address:
-    description: OpenBao's address.
-    default: https://openbao.skate-forel.ts.net
+    description: >-
+      OpenBao's address, such as https://openbao.example.com. Empty: the
+      BAO_ADDR environment variable.
+    default: ''
+  mount:
+    description: The path of the JWT auth method the role is on.
+    default: jwt
+  kv-mount:
+    description: The path of the KV v2 secrets engine.
+    default: secret
+  audience:
+    description: The audience of the GitHub OIDC token; the role's bound_audiences must include it.
+    default: openbao
   env-file:
     description: >-
       `true`: also write the values to a file only the job's user can read, as
@@ -46,7 +64,10 @@ runs:
       run: '"$GITHUB_ACTION_PATH/secrets.sh"'
       env:
         INPUT_ROLE: ${{ inputs.role }}
+        INPUT_PATH: ${{ inputs.path }}
         INPUT_MOUNT: ${{ inputs.mount }}
+        INPUT_KV_MOUNT: ${{ inputs.kv-mount }}
+        INPUT_AUDIENCE: ${{ inputs.audience }}
         INPUT_ENV_FILE: ${{ inputs.env-file }}
         INPUT_SECRETS: ${{ inputs.secrets }}
         INPUT_ADDRESS: ${{ inputs.address }}
