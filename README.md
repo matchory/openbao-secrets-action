@@ -49,7 +49,8 @@ where the consumer reads that form. Every value
 is masked, a multi-line one line by line.
 
 A script step that needs the values in its environment, rather than an
-action input, sources the file:
+action input, sources the file (the directive keeps actionlint's shellcheck from
+following a path only known at run time):
 
 ```yaml
   - id: openbao
@@ -58,7 +59,10 @@ action input, sources the file:
       env-file: true
 
   - run: |
-      set -a; . "$ENV_FILE"; set +a
+      set -a
+      # shellcheck source=/dev/null
+      . "$ENV_FILE"
+      set +a
       ./converge
     env:
       ENV_FILE: ${{ steps.openbao.outputs.env-file }}
