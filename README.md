@@ -4,11 +4,14 @@ Gives a Swarm deploy its application's secrets from OpenBao instead of GitHub
 secrets, which nobody can read back.
 
 The action logs the job in to OpenBao with its GitHub OIDC token as the
-application's `jwt-github` role, reads the listed fields from the KV store and
-returns them as `NAME=value` lines for `docker-swarm-deployment-action`. Every
-value is masked, and the token is revoked when the step ends. The platform
-side (the roles, `secret/<tier>/apps/<app>/`, the tailnet grant) is described
-in `docs/openbao.md` ("Applications and secrets") in `matchory/platform`.
+shared role `app-secrets`, reads the listed fields from the job's own
+`secret/<environment>/apps/<repository_id>/` and returns them as `NAME=value`
+lines for `docker-swarm-deployment-action`. The prefix comes from the login,
+so one list serves every environment and no workflow can name another
+repository's path. Every value is masked, and the token is revoked when the
+step ends. The platform side (the role, onboarding, the tailnet grant) is
+described in `docs/openbao.md` ("Applications and secrets") in
+`matchory/platform`.
 
 ## Usage
 
@@ -18,13 +21,13 @@ permissions:
 
 steps:
   # Join the tailnet first.
+  # The job runs in its environment (`staging` or `production`).
   - id: openbao
     uses: matchory/openbao-secrets-action@<sha>
     with:
-      role: data-gateway-staging
       secrets: |
-        staging/apps/data-gateway/personal-data-hash-key key    PERSONAL_DATA_HASH_KEY
-        staging/apps/data-gateway/personal-data-hash-key key_id PERSONAL_DATA_HASH_KEY_ID
+        personal-data-hash-key key    PERSONAL_DATA_HASH_KEY
+        personal-data-hash-key key_id PERSONAL_DATA_HASH_KEY_ID
 
   - uses: matchory/docker-swarm-deployment-action@<sha>
     with:
@@ -37,8 +40,9 @@ steps:
 
 | Input | |
 |---|---|
-| `role` | the `jwt-github` role in OpenBao for this repository and environment |
-| `secrets` | one value per line: `<path> <field> <NAME>`, the KV v2 path under `secret/`, the field, and the name it is returned under. `#` starts a comment |
+| `secrets` | one value per line: `<entry> <field> <NAME>`, the KV v2 entry under `secret/<environment>/apps/<repository_id>/`, the field, and the name it is returned under. `#` starts a comment |
+| `role` | `app-secrets` by default |
+| `mount` | the JWT auth mount, `jwt-github-apps` by default |
 | `address` | OpenBao, `https://openbao.skate-forel.ts.net` by default |
 
 Output: `variables`, the values as `NAME=value` lines, each masked.

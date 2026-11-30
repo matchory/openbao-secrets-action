@@ -5,10 +5,10 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 failures=0
 
-# $1: the secrets input. KV entries the stub knows: apps/x/key {key, key_id},
-# apps/x/multi {value: two lines}.
+# $1: the secrets input, $2 the login's metadata. KV entries the stub knows,
+# under staging/apps/42/: key {key, key_id}, multi {value: two lines}.
 run() {
-  local dir
+  local dir metadata=${2:-'{"environment":"staging","repository_id":"42"}'}
   dir=$(mktemp -d)
   mkdir "$dir/bin"
   : >"$dir/curl.log"
@@ -18,9 +18,9 @@ url="\${@: -1}"
 echo "\$url" >>"$dir/curl.log"
 case "\$url" in
   *audience=openbao) echo '{"value":"gh-jwt"}' ;;
-  */auth/jwt-github/login) cat >/dev/null; echo '{"auth":{"client_token":"bao-token"}}' ;;
-  */secret/data/apps/x/key) echo '{"data":{"data":{"key":"a2V5+/a=","key_id":"staging-1"}}}' ;;
-  */secret/data/apps/x/multi) echo '{"data":{"data":{"value":"one\ntwo"}}}' ;;
+  */auth/jwt-github-apps/login) cat >/dev/null; echo '{"auth":{"client_token":"bao-token","metadata":$metadata}}' ;;
+  */secret/data/staging/apps/42/key) echo '{"data":{"data":{"key":"a2V5+/a=","key_id":"staging-1"}}}' ;;
+  */secret/data/staging/apps/42/multi) echo '{"data":{"data":{"value":"one\ntwo"}}}' ;;
   */secret/data/*) exit 22 ;;
   *) echo '{}' ;;
 esac
@@ -30,7 +30,7 @@ EOF
   set +e
   PATH="$dir/bin:$PATH" GITHUB_OUTPUT="$dir/output" \
     ACTIONS_ID_TOKEN_REQUEST_URL='https://token.example/?x=1' ACTIONS_ID_TOKEN_REQUEST_TOKEN=req \
-    INPUT_ROLE=x-staging INPUT_SECRETS="$1" INPUT_ADDRESS=https://openbao.test \
+    INPUT_ROLE=app-secrets INPUT_MOUNT=jwt-github-apps INPUT_SECRETS="$1" INPUT_ADDRESS=https://openbao.test \
     "$root/secrets.sh" >"$dir/stdout" 2>&1
   status=$?
   set -e
@@ -50,31 +50,36 @@ check() {
   fi
 }
 
-run $'apps/x/key key HASH_KEY\n# a comment\n\napps/x/key key_id HASH_KEY_ID'
+run $'key key HASH_KEY\n# a comment\n\nkey key_id HASH_KEY_ID'
 check "it returns each field under its name, = and all" "$output" $'HASH_KEY=a2V5+/a=\nHASH_KEY_ID=staging-1'
 check "it masks every value" "$(grep -cxF -e '::add-mask::a2V5+/a=' -e '::add-mask::staging-1' <<<"$stdout")" 2
-check "it logs in as the role" "$(grep -c 'auth/jwt-github/login$' <<<"$calls")" 1
+check "it logs in on the mount" "$(grep -c 'auth/jwt-github-apps/login$' <<<"$calls")" 1
+check "it reads under the login's environment and repository" "$(grep -c 'secret/data/staging/apps/42/key$' <<<"$calls")" 2
 check "it revokes its token" "$(grep -c 'revoke-self$' <<<"$calls")" 1
 
-run 'apps/x/key missing NAME'
+run 'key missing NAME'
 check "a missing field stops the step" "$status" 1
 check "and the token is still revoked" "$(grep -c 'revoke-self$' <<<"$calls")" 1
 
-run 'apps/x/other key NAME'
+run 'other key NAME'
 check "a missing entry stops the step" "$status" 1
 
-run 'apps/x/multi value NAME'
+run 'multi value NAME'
 check "a multi-line value stops the step" "$status" 1
 
-run 'apps/../sys key NAME'
+run '../sys key NAME'
 check "a path stepping out of the mount stops the step" "$status" 1
 check "before logging in" "$calls" ""
 
-run 'apps/x/key key 1NAME'
+run 'key key 1NAME'
 check "a bad variable name stops the step" "$status" 1
 
-run 'apps/x/key key'
+run 'key key'
 check "a line without a name stops the step" "$status" 1
+
+run 'key key NAME' '{"role":"app-secrets"}'
+check "a login without the mapped claims stops the step" "$status" 1
+check "before reading anything" "$(grep -c 'secret/data' <<<"$calls")" 0
 
 run '# only a comment'
 check "an empty list stops the step" "$status" 1
