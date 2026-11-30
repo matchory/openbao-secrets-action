@@ -22,12 +22,9 @@ permissions:
 steps:
   # Join the tailnet first.
   # The job runs in its environment (`staging` or `production`).
+  # Every entry under the job's own path: app-key {value} -> APP_KEY.
   - id: openbao
-    uses: matchory/openbao-secrets-action@<sha>
-    with:
-      secrets: |
-        personal-data-hash-key key    PERSONAL_DATA_HASH_KEY
-        personal-data-hash-key key_id PERSONAL_DATA_HASH_KEY_ID
+    uses: matchory/openbao-secrets-action@<sha> # v1.0.0
 
   - uses: matchory/docker-swarm-deployment-action@<sha>
     with:
@@ -40,18 +37,26 @@ steps:
 
 | Input | |
 |---|---|
-| `secrets` | one value per line: `<entry> <field> <NAME>`, the KV v2 entry under `secret/<environment>/apps/<repository_id>/`, the field, and the name it is returned under. `#` starts a comment |
+| `secrets` | empty (the default): every entry directly under `secret/<environment>/apps/<repository_id>/`. A field `value` comes back as the entry's name (`app-key` → `APP_KEY`), any other field as `<ENTRY>_<FIELD>` (`hash-key` `key_id` → `HASH_KEY_KEY_ID`). Otherwise one value per line, `<entry> <field> <NAME>`: the entry under that path, the field, and the name it is returned under, for names the convention doesn't give. `#` starts a comment |
 | `role` | `app-secrets` by default |
 | `mount` | the JWT auth mount, `jwt-github-apps` by default |
 | `address` | OpenBao, `https://openbao.skate-forel.ts.net` by default |
 
-Output: `variables`, the values as `NAME=value` lines, each masked.
+Output: `variables`, the values in the dotenv form `docker-swarm-deployment-action`
+reads: `NAME=value`, or a heredoc (`NAME<<EOF_…`) for a multi-line value such
+as a PEM key, which arrives byte for byte, line endings included. Every value
+is masked, a multi-line one line by line.
 
 The job's runner needs a tailnet grant to `svc:openbao:443`. A missing entry or
-field stops the step. So does a multi-line value, since GitHub masks only a
-value's first line; store such a value base64-encoded. Run the action after
-the third-party steps that don't need the values, and pass its output only to
-the step that does.
+field stops the step, and so does an empty path. Run the action after the
+third-party steps that don't need the values, and pass its output only to the
+step that does.
+
+## Releases
+
+Consumers pin a release's commit with its tag as a comment
+(`@<sha> # v1.2.0`), which Dependabot keeps current. A change that breaks a
+consumer's `secrets` list is a new major version.
 
 ## Test
 

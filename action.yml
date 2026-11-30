@@ -8,8 +8,10 @@ inputs:
     description: >-
       One value per line, `<entry> <field> <NAME>`: the KV v2 entry under the
       job's own `secret/<environment>/apps/<repository_id>/`, the field, and
-      the variable name it is returned under.
-    required: true
+      the variable name it is returned under. Empty: every entry there, a
+      field `value` as the entry's name (app-key -> APP_KEY), any other field
+      as <ENTRY>_<FIELD>.
+    default: ''
   role:
     description: The role in OpenBao (tofu/openbao app_secrets.tf in matchory/platform).
     default: app-secrets

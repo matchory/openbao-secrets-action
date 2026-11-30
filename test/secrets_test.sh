@@ -6,7 +6,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 failures=0
 
 # $1: the secrets input, $2 the login's metadata. KV entries the stub knows,
-# under staging/apps/42/: key {key, key_id}, multi {value: two lines}.
+# under staging/apps/42/: app-key {value}, key {key, key_id},
+# multi {value: two lines and a trailing newline}, and a folder sub/.
 run() {
   local dir metadata=${2:-'{"environment":"staging","repository_id":"42"}'}
   dir=$(mktemp -d)
@@ -20,7 +21,9 @@ case "\$url" in
   *audience=openbao) echo '{"value":"gh-jwt"}' ;;
   */auth/jwt-github-apps/login) cat >/dev/null; echo '{"auth":{"client_token":"bao-token","metadata":$metadata}}' ;;
   */secret/data/staging/apps/42/key) echo '{"data":{"data":{"key":"a2V5+/a=","key_id":"staging-1"}}}' ;;
-  */secret/data/staging/apps/42/multi) echo '{"data":{"data":{"value":"one\ntwo"}}}' ;;
+  */secret/data/staging/apps/42/multi) echo '{"data":{"data":{"value":"one\ntwo\n"}}}' ;;
+  */secret/data/staging/apps/42/app-key) echo '{"data":{"data":{"value":"k=1"}}}' ;;
+  */secret/metadata/staging/apps/42/) echo '{"data":{"keys":["app-key","key","multi","sub/"]}}' ;;
   */secret/data/*) exit 22 ;;
   *) echo '{}' ;;
 esac
@@ -34,8 +37,9 @@ EOF
     "$root/secrets.sh" >"$dir/stdout" 2>&1
   status=$?
   set -e
-  # The output without its random heredoc delimiter lines.
-  output=$(sed '1d;$d' "$dir/output")
+  # The output without its random heredoc delimiter lines; inner delimiters
+  # read as EOF.
+  output=$(sed '1d;$d' "$dir/output" | sed -E 's/EOF_[0-9a-f]{32}/EOF/g')
   stdout=$(cat "$dir/stdout")
   calls=$(cat "$dir/curl.log")
   rm -rf "$dir"
@@ -65,7 +69,12 @@ run 'other key NAME'
 check "a missing entry stops the step" "$status" 1
 
 run 'multi value NAME'
-check "a multi-line value stops the step" "$status" 1
+check "a multi-line value goes out as a heredoc, trailing newline and all" "$output" $'NAME<<EOF\none\ntwo\n\nEOF'
+check "each of its lines is masked" "$(grep -cxF -e '::add-mask::one' -e '::add-mask::two' <<<"$stdout")" 2
+
+run ''
+check "no list returns every entry: value as the name, other fields suffixed" "$output" $'APP_KEY=k=1\nKEY_KEY=a2V5+/a=\nKEY_KEY_ID=staging-1\nMULTI<<EOF\none\ntwo\n\nEOF'
+check "it lists only its own prefix" "$(grep -c 'secret/metadata/staging/apps/42/$' <<<"$calls")" 1
 
 run '../sys key NAME'
 check "a path stepping out of the mount stops the step" "$status" 1
@@ -81,7 +90,7 @@ run 'key key NAME' '{"role":"app-secrets"}'
 check "a login without the mapped claims stops the step" "$status" 1
 check "before reading anything" "$(grep -c 'secret/data' <<<"$calls")" 0
 
-run '# only a comment'
-check "an empty list stops the step" "$status" 1
+run '# only a comment' '{"environment":"production","repository_id":"42"}'
+check "nothing under the prefix stops the step" "$status" 1
 
 [ "$failures" -eq 0 ] || exit 1
