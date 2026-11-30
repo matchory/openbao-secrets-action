@@ -1,0 +1,33 @@
+name: OpenBao secrets
+description: >-
+  Reads an application's secrets from OpenBao's KV store for a deploy, logged
+  in with the job's GitHub OIDC token, and returns them as KEY=value lines.
+
+inputs:
+  role:
+    description: The jwt-github role in OpenBao (tofu/openbao app_secrets.tf), e.g. data-gateway-staging.
+    required: true
+  secrets:
+    description: >-
+      One value per line, `<path> <field> <NAME>`: the KV v2 path under the
+      `secret/` mount, the field, and the variable name it is returned under.
+    required: true
+  address:
+    description: OpenBao's address.
+    default: https://openbao.skate-forel.ts.net
+
+outputs:
+  variables:
+    description: The values as NAME=value lines, each value masked.
+    value: ${{ steps.secrets.outputs.variables }}
+
+runs:
+  using: composite
+  steps:
+    - id: secrets
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/secrets.sh"'
+      env:
+        INPUT_ROLE: ${{ inputs.role }}
+        INPUT_SECRETS: ${{ inputs.secrets }}
+        INPUT_ADDRESS: ${{ inputs.address }}
